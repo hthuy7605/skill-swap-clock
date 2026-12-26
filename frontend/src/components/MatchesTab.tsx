@@ -1,5 +1,5 @@
 import { ArrowLeftRight, Calendar, Flag, Sparkles, X } from "lucide-react";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { DAY_NAMES, formatMinutesAsClock, proposeSessionApi } from "../api/client";
 import type { DurationMinutes, MatchResult, ReportTargetType } from "../types/api";
 
@@ -35,6 +35,15 @@ export function MatchesTab({
   const [meetingNotes, setMeetingNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!selectedMatch) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setSelectedMatch(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [selectedMatch]);
 
   const openProposal = (match: MatchResult) => {
     setSelectedMatch(match);
@@ -178,21 +187,36 @@ export function MatchesTab({
                 )}
               </div>
 
-              <div className="mt-4 flex items-center justify-between gap-2 border-t border-slate-100 pt-3">
-                <button
-                  type="button"
-                  onClick={() =>
-                    onOpenReport({
-                      targetType: "POST",
-                      targetId: match.candidatePost.id,
-                      targetLabel: match.candidatePost.skillName,
-                    })
-                  }
-                  className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-slate-500 hover:bg-rose-50 hover:text-rose-700"
-                >
-                  <Flag className="h-3.5 w-3.5" aria-hidden="true" />
-                  Report
-                </button>
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onOpenReport({
+                        targetType: "POST",
+                        targetId: match.candidatePost.id,
+                        targetLabel: match.candidatePost.skillName,
+                      })
+                    }
+                    className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-slate-500 hover:bg-rose-50 hover:text-rose-700"
+                  >
+                    <Flag className="h-3.5 w-3.5" aria-hidden="true" />
+                    Report Post
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onOpenReport({
+                        targetType: "USER",
+                        targetId: match.candidatePost.author.id,
+                        targetLabel: match.candidatePost.author.displayName,
+                      })
+                    }
+                    className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-slate-500 hover:bg-rose-50 hover:text-rose-700"
+                  >
+                    Report User
+                  </button>
+                </div>
                 {match.candidatePost.postType === "OFFER" ? (
                   <button
                     type="button"
@@ -243,7 +267,7 @@ export function MatchesTab({
             <form onSubmit={(e) => void handlePropose(e)} className="mt-4 space-y-3">
               <div>
                 <label htmlFor="session-start" className="block text-xs font-medium text-slate-700">
-                  Proposed Start (Local Time)
+                  Proposed Start (Local Time — availability slots above are UTC)
                 </label>
                 <input
                   id="session-start"

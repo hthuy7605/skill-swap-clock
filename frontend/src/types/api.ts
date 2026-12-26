@@ -29,6 +29,7 @@ export type ReportStatus = "OPEN" | "UNDER_REVIEW" | "RESOLVED" | "DISMISSED";
 export type ModerationAction =
   | "DISMISS"
   | "CANCEL_SESSION"
+  | "SETTLE_SESSION"
   | "CLOSE_POST"
   | "SUSPEND_USER";
 
@@ -142,6 +143,8 @@ export interface ReportRecord {
   reporterName?: string;
   targetType: ReportTargetType;
   targetId: string;
+  targetSummary?: string;
+  targetStatus?: string;
   reason: ReportReason;
   details: string;
   status: ReportStatus;

@@ -9,6 +9,7 @@ import {
   listSkillPosts,
   updateSkillPost,
 } from "../services/listingService.js";
+import { noNullBytes } from "./validation.js";
 
 const postTypeEnum = z.enum(["OFFER", "REQUEST"]);
 const levelEnum = z.enum(["BEGINNER", "INTERMEDIATE", "ADVANCED"]);
@@ -18,29 +19,29 @@ const durationEnum = z.union([z.literal(30), z.literal(60), z.literal(90), z.lit
 
 const createPostSchema = z.object({
   postType: postTypeEnum,
-  skillName: z.string().trim().min(2).max(80),
-  category: z.string().trim().min(2).max(40),
+  skillName: noNullBytes(z.string().trim().min(2).max(80)),
+  category: noNullBytes(z.string().trim().min(2).max(40)),
   level: levelEnum,
   deliveryMode: deliveryEnum,
   durationMinutes: durationEnum,
-  description: z.string().trim().max(600).default(""),
+  description: noNullBytes(z.string().trim().max(600)).default(""),
 });
 
 const updatePostSchema = z
   .object({
-    skillName: z.string().trim().min(2).max(80).optional(),
-    category: z.string().trim().min(2).max(40).optional(),
+    skillName: noNullBytes(z.string().trim().min(2).max(80)).optional(),
+    category: noNullBytes(z.string().trim().min(2).max(40)).optional(),
     level: levelEnum.optional(),
     deliveryMode: deliveryEnum.optional(),
     durationMinutes: durationEnum.optional(),
-    description: z.string().trim().max(600).optional(),
+    description: noNullBytes(z.string().trim().max(600)).optional(),
     status: postStatusEnum.optional(),
   })
   .strict();
 
 const listQuerySchema = z.object({
   postType: postTypeEnum.optional(),
-  category: z.string().trim().max(40).optional(),
+  category: noNullBytes(z.string().trim().max(40)).optional(),
   mine: z.enum(["true", "false"]).optional(),
 });
 
@@ -64,7 +65,14 @@ export async function registerPostRoutes(
     return { posts };
   });
 
-  app.post("/posts", { preHandler: requireAuth }, async (request, reply) => {
+  const postRateLimit = {
+    rateLimit: {
+      max: config.nodeEnv === "test" ? 500 : 30,
+      timeWindow: "1 minute",
+    },
+  };
+
+  app.post("/posts", { preHandler: requireAuth, config: postRateLimit }, async (request, reply) => {
     const parsed = createPostSchema.parse(request.body);
     const post = await createSkillPost(pool, request.authUser!.userId, parsed);
     return reply.code(201).send({ post });

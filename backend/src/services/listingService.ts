@@ -271,6 +271,18 @@ export async function deleteSkillPost(
     throw new HttpError(403, "You can only delete your own skill posts.");
   }
 
+  const openReportRes = await pool.query<{ cnt: string }>(
+    `
+      SELECT COUNT(*)::text AS cnt
+      FROM reports
+      WHERE target_type = 'POST' AND target_id = $1 AND status IN ('OPEN', 'UNDER_REVIEW')
+    `,
+    [postId],
+  );
+  if (Number(openReportRes.rows[0]?.cnt ?? "0") > 0) {
+    throw new HttpError(409, "This post cannot be deleted while it has an active moderation report.");
+  }
+
   try {
     await pool.query("DELETE FROM skill_posts WHERE id = $1", [postId]);
   } catch (error) {

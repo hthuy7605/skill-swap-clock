@@ -162,6 +162,11 @@ async function ensureAvailability(
 
 export async function seedDatabase(): Promise<void> {
   const cfg = loadConfig();
+  if (cfg.nodeEnv === "production" && process.env["ALLOW_PROD_SEED"] !== "true") {
+    throw new Error(
+      "Refusing to seed demo accounts in production without ALLOW_PROD_SEED=true.",
+    );
+  }
   const demoPassword = process.env["SEED_DEMO_PASSWORD"]?.trim();
   if (!demoPassword || demoPassword.length < 8) {
     throw new Error(
@@ -288,7 +293,7 @@ export async function seedDatabase(): Promise<void> {
         [mayaReactOffer, mayaId, liamId],
       );
       if (!existingSession.rows[0]) {
-        const nextWeek = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString();
+        const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
         await client.query(
           `
             INSERT INTO sessions (
@@ -304,7 +309,7 @@ export async function seedDatabase(): Promise<void> {
             mayaId,
             liamId,
             "React",
-            nextWeek,
+            twoHoursAgo,
             60,
             "Study Room B / Meet link shared after accept (demo note).",
           ],

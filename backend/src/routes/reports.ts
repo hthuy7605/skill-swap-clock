@@ -4,6 +4,7 @@ import type { AppConfig } from "../config.js";
 import type { DbPool } from "../db/pool.js";
 import { createAuthHooks } from "../middleware/auth.js";
 import { listMyReports, submitReport } from "../services/reportService.js";
+import { noNullBytes } from "./validation.js";
 
 const submitReportSchema = z.object({
   targetType: z.enum(["USER", "POST", "SESSION"]),
@@ -16,7 +17,7 @@ const submitReportSchema = z.object({
     "MISLEADING_SKILL",
     "OTHER",
   ]),
-  details: z.string().trim().max(1000).default(""),
+  details: noNullBytes(z.string().trim().max(1000)).default(""),
 });
 
 export async function registerReportRoutes(

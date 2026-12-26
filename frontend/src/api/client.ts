@@ -38,6 +38,16 @@ async function parseError(response: Response): Promise<string> {
   return `Request failed with HTTP ${response.status}`;
 }
 
+export class ApiError extends Error {
+  constructor(
+    public readonly status: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${API_BASE}${path}`, {
     ...init,
@@ -48,7 +58,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     },
   });
   if (!response.ok) {
-    throw new Error(await parseError(response));
+    throw new ApiError(response.status, await parseError(response));
   }
   if (response.status === 204) {
     return undefined as T;
@@ -159,10 +169,14 @@ export async function saveAvailabilityApi(slots: AvailabilitySlot[]): Promise<Av
 export async function fetchMatches(params?: {
   requireOverlap?: boolean;
   deliveryMode?: DeliveryMode;
+  limit?: number;
+  offset?: number;
 }): Promise<MatchResult[]> {
   const sp = new URLSearchParams();
   if (params?.requireOverlap) sp.set("requireOverlap", "true");
   if (params?.deliveryMode) sp.set("deliveryMode", params.deliveryMode);
+  if (params?.limit !== undefined) sp.set("limit", String(params.limit));
+  if (params?.offset !== undefined) sp.set("offset", String(params.offset));
   const qs = sp.toString();
   const res = await request<{ matches: MatchResult[] }>(`/matches${qs ? `?${qs}` : ""}`);
   return res.matches;

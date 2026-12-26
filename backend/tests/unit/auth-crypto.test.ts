@@ -32,6 +32,14 @@ describe("config & auth crypto primitives", () => {
         JWT_SECRET: "replace-with-a-random-secret-at-least-32-chars-long",
       }),
     ).toThrow(/placeholder/i);
+
+    expect(() =>
+      parseConfig({
+        NODE_ENV: "prod",
+        DATABASE_URL: "postgresql://u:p@localhost/db",
+        JWT_SECRET: TEST_SECRET,
+      }),
+    ).toThrow(/NODE_ENV/);
   });
 
   it("hashes and verifies passwords with random salt using scrypt", async () => {

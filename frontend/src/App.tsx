@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import {
+  ApiError,
   fetchAdminReports,
   fetchAvailability,
   fetchLedger,
@@ -99,6 +100,30 @@ export default function App() {
     [],
   );
 
+  const resetClientState = useCallback(() => {
+    setUser(null);
+    setMyPosts([]);
+    setAvailability([]);
+    setMatches([]);
+    setSessions([]);
+    setLedger(EMPTY_LEDGER);
+    setMyReports([]);
+    setAdminReports([]);
+    setReportTarget(null);
+    setWorkspaceError(null);
+  }, []);
+
+  const handleWorkspaceError = useCallback(
+    (err: unknown, fallback: string) => {
+      if (err instanceof ApiError && err.status === 401) {
+        resetClientState();
+        return;
+      }
+      setWorkspaceError(err instanceof Error ? err.message : fallback);
+    },
+    [resetClientState],
+  );
+
   useEffect(() => {
     fetchMe()
       .then(async (me) => {
@@ -106,18 +131,16 @@ export default function App() {
         try {
           await loadWorkspace(me, false);
         } catch (err) {
-          setWorkspaceError(
-            err instanceof Error ? err.message : "Failed to load workspace data.",
-          );
+          handleWorkspaceError(err, "Failed to load workspace data.");
         }
       })
       .catch(() => {
-        setUser(null);
+        resetClientState();
       })
       .finally(() => {
         setCheckingAuth(false);
       });
-  }, [loadWorkspace]);
+  }, [handleWorkspaceError, loadWorkspace, resetClientState]);
 
   const handleAuthenticated = async (authedUser: AuthUser) => {
     setUser(authedUser);
@@ -125,7 +148,7 @@ export default function App() {
     try {
       await loadWorkspace(authedUser, requireOverlap);
     } catch (err) {
-      setWorkspaceError(err instanceof Error ? err.message : "Failed to load workspace data.");
+      handleWorkspaceError(err, "Failed to load workspace data.");
     }
   };
 
@@ -133,17 +156,10 @@ export default function App() {
     try {
       await logoutApi();
     } catch (err) {
-      setWorkspaceError(err instanceof Error ? err.message : "Sign out request failed.");
+      handleWorkspaceError(err, "Sign out request failed.");
       return;
     }
-    setUser(null);
-    setMyPosts([]);
-    setMatches([]);
-    setSessions([]);
-    setLedger(EMPTY_LEDGER);
-    setMyReports([]);
-    setAdminReports([]);
-    setWorkspaceError(null);
+    resetClientState();
   };
 
   const handleToggleOverlap = async (next: boolean) => {
@@ -154,7 +170,7 @@ export default function App() {
       setRequireOverlap(next);
       setMatches(nextMatches);
     } catch (err) {
-      setWorkspaceError(err instanceof Error ? err.message : "Failed to refresh matches.");
+      handleWorkspaceError(err, "Failed to refresh matches.");
     }
   };
 
@@ -163,7 +179,7 @@ export default function App() {
     try {
       await loadWorkspace(user, requireOverlap);
     } catch (err) {
-      setWorkspaceError(err instanceof Error ? err.message : "Failed to refresh workspace.");
+      handleWorkspaceError(err, "Failed to refresh workspace.");
     }
   };
 

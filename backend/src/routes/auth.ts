@@ -9,29 +9,31 @@ import {
   registerUser,
   signAccessToken,
 } from "../services/authService.js";
+import { noNullBytes } from "./validation.js";
 
 const registerSchema = z.object({
-  email: z.string().trim().email().max(160),
-  password: z.string().min(8).max(128),
-  displayName: z.string().trim().min(2).max(80),
-  campusMajor: z.string().trim().max(100).optional(),
-  timezone: z.string().trim().min(1).max(64).optional(),
+  email: noNullBytes(z.string().trim().email().max(160)),
+  password: noNullBytes(z.string().min(8).max(128)),
+  displayName: noNullBytes(z.string().trim().min(2).max(80)),
+  campusMajor: noNullBytes(z.string().trim().max(100)).optional(),
+  timezone: noNullBytes(z.string().trim().min(1).max(64)).optional(),
 });
 
 const loginSchema = z.object({
-  email: z.string().trim().email().max(160),
-  password: z.string().min(1).max(128),
+  email: noNullBytes(z.string().trim().email().max(160)),
+  password: noNullBytes(z.string().min(1).max(128)),
 });
 
 export async function registerAuthRoutes(
   app: FastifyInstance,
   pool: DbPool,
   config: AppConfig,
+  rateLimitMaxOverride?: number,
 ): Promise<void> {
   const { requireAuth } = createAuthHooks(pool, config);
   const authRateLimit = {
     rateLimit: {
-      max: config.nodeEnv === "test" ? 500 : 20,
+      max: rateLimitMaxOverride ?? (config.nodeEnv === "test" ? 500 : 20),
       timeWindow: "1 minute",
     },
   };

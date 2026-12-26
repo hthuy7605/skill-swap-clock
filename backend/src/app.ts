@@ -15,10 +15,19 @@ import { registerPostRoutes } from "./routes/posts.js";
 import { registerReportRoutes } from "./routes/reports.js";
 import { registerSessionRoutes } from "./routes/sessions.js";
 
-export async function buildApp(config: AppConfig, pool: DbPool): Promise<FastifyInstance> {
+export interface BuildAppOptions {
+  readonly authRateLimitMax?: number;
+}
+
+export async function buildApp(
+  config: AppConfig,
+  pool: DbPool,
+  options: BuildAppOptions = {},
+): Promise<FastifyInstance> {
   const app = Fastify({
     logger: false,
-    trustProxy: true,
+    // Trust only the single reverse-proxy hop (Nginx) so spoofed left X-Forwarded-For IPs cannot bypass rate limits.
+    trustProxy: (_address: string, hop: number) => hop < 1,
   });
 
   await app.register(cookie);
@@ -50,6 +59,10 @@ export async function buildApp(config: AppConfig, pool: DbPool): Promise<Fastify
       const msg = error instanceof Error ? error.message : "Bad request.";
       return reply.code(statusCode).send({ error: msg });
     }
+    console.error(
+      "[SkillSwap API 500]",
+      error instanceof Error ? (error.stack ?? error.message) : error,
+    );
     return reply.code(500).send({ error: "Internal server error." });
   });
 
@@ -63,7 +76,7 @@ export async function buildApp(config: AppConfig, pool: DbPool): Promise<Fastify
         });
       });
 
-      await registerAuthRoutes(api, pool, config);
+      await registerAuthRoutes(api, pool, config, options.authRateLimitMax);
       await registerPostRoutes(api, pool, config);
       await registerAvailabilityRoutes(api, pool, config);
       await registerMatchRoutes(api, pool, config);

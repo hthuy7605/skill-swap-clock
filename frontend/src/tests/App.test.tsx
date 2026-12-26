@@ -163,6 +163,8 @@ describe("SkillSwap Clock App", () => {
     await user.click(await screen.findByRole("tab", { name: /sessions/i }));
     expect(screen.getByText(/learner confirmed/i)).toBeInTheDocument();
     expect(screen.getByText(/teacher pending/i)).toBeInTheDocument();
+    // Cancel must be hidden once either participant has confirmed
+    expect(screen.queryByRole("button", { name: /^cancel$/i })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /confirm completion/i }));
 
@@ -194,6 +196,8 @@ describe("SkillSwap Clock App", () => {
         reporterName: "Liam Patel",
         targetType: "SESSION",
         targetId: "sess-1",
+        targetSummary: "Session: React (Maya Lin ↔ Liam Patel)",
+        targetStatus: "DISPUTED",
         reason: "NO_SHOW",
         details: "Partner missed meeting.",
         status: "OPEN",
@@ -207,6 +211,32 @@ describe("SkillSwap Clock App", () => {
     const modTab = await screen.findByRole("tab", { name: /moderation/i });
     await user.click(modTab);
     expect(screen.getByText(/moderator queue \(1\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/session: react/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /settle session/i })).toBeInTheDocument();
     expect(screen.getByText(/partner missed meeting/i)).toBeInTheDocument();
+  });
+
+  it("returns user to Sign In when a workspace refresh hits HTTP 401", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(client, "fetchMe").mockResolvedValue(STUDENT_USER);
+    vi.spyOn(client, "fetchPosts").mockResolvedValue([]);
+    vi.spyOn(client, "fetchAvailability").mockResolvedValue([]);
+    vi.spyOn(client, "fetchMatches")
+      .mockResolvedValueOnce([])
+      .mockRejectedValueOnce(new client.ApiError(401, "Session expired"));
+    vi.spyOn(client, "fetchSessions").mockResolvedValue([]);
+    vi.spyOn(client, "fetchLedger").mockResolvedValue({
+      balanceMinutes: 120,
+      totalEarnedMinutes: 120,
+      totalSpentMinutes: 0,
+      entries: [],
+    });
+    vi.spyOn(client, "fetchMyReports").mockResolvedValue([]);
+
+    render(<App />);
+    const checkbox = await screen.findByLabelText(/only show overlapping times/i);
+    await user.click(checkbox);
+
+    expect(await screen.findByText(/privacy-first pilot/i)).toBeInTheDocument();
   });
 });

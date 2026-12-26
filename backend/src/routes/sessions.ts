@@ -10,6 +10,7 @@ import {
   proposeSession,
   respondToSession,
 } from "../services/sessionService.js";
+import { noNullBytes } from "./validation.js";
 
 const durationEnum = z.union([z.literal(30), z.literal(60), z.literal(90), z.literal(120)]);
 const idParamSchema = z.object({ id: z.string().uuid() });
@@ -19,12 +20,12 @@ const proposeSchema = z.object({
   requestPostId: z.string().uuid().nullable().optional(),
   scheduledStart: z.string().datetime({ offset: true }),
   durationMinutes: durationEnum,
-  meetingNotes: z.string().trim().max(500).optional(),
+  meetingNotes: noNullBytes(z.string().trim().max(500)).optional(),
 });
 
 const respondSchema = z.object({
   action: z.enum(["ACCEPT", "DECLINE"]),
-  meetingNotes: z.string().trim().max(500).optional(),
+  meetingNotes: noNullBytes(z.string().trim().max(500)).optional(),
 });
 
 export async function registerSessionRoutes(

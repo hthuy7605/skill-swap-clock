@@ -83,6 +83,7 @@ export type ReportStatus = (typeof ReportStatus)[keyof typeof ReportStatus];
 export const ModerationAction = {
   DISMISS: "DISMISS",
   CANCEL_SESSION: "CANCEL_SESSION",
+  SETTLE_SESSION: "SETTLE_SESSION",
   CLOSE_POST: "CLOSE_POST",
   SUSPEND_USER: "SUSPEND_USER",
 } as const;
@@ -164,6 +165,8 @@ export interface ReportDto {
   readonly reporterName?: string;
   readonly targetType: ReportTargetType;
   readonly targetId: string;
+  readonly targetSummary?: string;
+  readonly targetStatus?: string;
   readonly reason: ReportReason;
   readonly details: string;
   readonly status: ReportStatus;

@@ -77,14 +77,14 @@ describe("Sessions dual confirmation & duplicate-credit prevention (PostgreSQL)"
     });
     expect(selfBook.statusCode).toBe(400);
 
-    // Learner proposes session
+    // Learner proposes session (scheduled 2 minutes ago so it is eligible for confirmation)
     const proposeRes = await ctx.app.inject({
       method: "POST",
       url: "/api/v1/sessions",
       headers: { cookie: learner.cookie },
       payload: {
         offerPostId,
-        scheduledStart: new Date(Date.now() + 86_400_000).toISOString(),
+        scheduledStart: new Date(Date.now() - 2 * 60_000).toISOString(),
         durationMinutes: 60,
       },
     });

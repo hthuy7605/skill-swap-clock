@@ -82,6 +82,16 @@ export function ReportsModerationTab({
                       </span>
                     </div>
 
+                    {report.targetSummary && (
+                      <p className="mt-1 text-xs font-medium text-slate-700">
+                        {report.targetSummary}
+                        {report.targetStatus ? ` · ${report.targetStatus}` : ""}
+                        <span className="ml-2 font-mono text-[10px] text-slate-400">
+                          {report.targetId.slice(0, 8)}
+                        </span>
+                      </p>
+                    )}
+
                     {report.details && (
                       <p className="mt-1.5 text-xs text-slate-600">{report.details}</p>
                     )}
@@ -106,14 +116,28 @@ export function ReportsModerationTab({
                           Dismiss
                         </button>
                         {report.targetType === "SESSION" && (
-                          <button
-                            type="button"
-                            disabled={busyId === report.id}
-                            onClick={() => void handleResolve(report.id, "CANCEL_SESSION")}
-                            className="rounded bg-amber-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-amber-700"
-                          >
-                            Cancel Session
-                          </button>
+                          <>
+                            {(report.targetStatus === "DISPUTED" ||
+                              report.targetStatus === "ACCEPTED" ||
+                              !report.targetStatus) && (
+                              <button
+                                type="button"
+                                disabled={busyId === report.id}
+                                onClick={() => void handleResolve(report.id, "SETTLE_SESSION")}
+                                className="rounded bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-700"
+                              >
+                                Settle Session
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              disabled={busyId === report.id}
+                              onClick={() => void handleResolve(report.id, "CANCEL_SESSION")}
+                              className="rounded bg-amber-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-amber-700"
+                            >
+                              Cancel Session
+                            </button>
+                          </>
                         )}
                         {report.targetType === "POST" && (
                           <button
@@ -125,16 +149,14 @@ export function ReportsModerationTab({
                             Close Post
                           </button>
                         )}
-                        {(report.targetType === "USER" || report.targetType === "POST") && (
-                          <button
-                            type="button"
-                            disabled={busyId === report.id}
-                            onClick={() => void handleResolve(report.id, "SUSPEND_USER")}
-                            className="rounded bg-rose-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-rose-700"
-                          >
-                            Suspend User
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          disabled={busyId === report.id}
+                          onClick={() => void handleResolve(report.id, "SUSPEND_USER")}
+                          className="rounded bg-rose-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-rose-700"
+                        >
+                          Suspend User
+                        </button>
                       </div>
                     ) : (
                       report.resolutionNote && (

@@ -9,6 +9,8 @@ const querySchema = z.object({
   postId: z.string().uuid().optional(),
   requireOverlap: z.enum(["true", "false"]).optional(),
   deliveryMode: z.enum(["ONLINE", "IN_PERSON", "EITHER"]).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+  offset: z.coerce.number().int().min(0).default(0),
 });
 
 export async function registerMatchRoutes(
@@ -20,11 +22,17 @@ export async function registerMatchRoutes(
 
   app.get("/matches", { preHandler: requireAuth }, async (request) => {
     const query = querySchema.parse(request.query);
-    const matches = await getMatchesForUser(pool, request.authUser!.userId, {
+    const allMatches = await getMatchesForUser(pool, request.authUser!.userId, {
       postId: query.postId,
       requireOverlap: query.requireOverlap === "true",
       deliveryMode: query.deliveryMode,
     });
-    return { matches };
+    const paged = allMatches.slice(query.offset, query.offset + query.limit);
+    return {
+      matches: paged,
+      total: allMatches.length,
+      limit: query.limit,
+      offset: query.offset,
+    };
   });
 }

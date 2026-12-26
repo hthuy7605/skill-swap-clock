@@ -6,12 +6,16 @@ export type DbPool = pg.Pool;
 export type DbClient = pg.PoolClient;
 
 export function createPool(databaseUrl: string): DbPool {
-  return new Pool({
+  const pool = new Pool({
     connectionString: databaseUrl,
     max: 15,
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 5_000,
   });
+  pool.on("error", (err) => {
+    console.error("[db] Unexpected idle client error:", err.message);
+  });
+  return pool;
 }
 
 export async function withTransaction<T>(
@@ -19,16 +23,22 @@ export async function withTransaction<T>(
   fn: (client: DbClient) => Promise<T>,
 ): Promise<T> {
   const client = await pool.connect();
+  let releaseError: Error | undefined;
   try {
     await client.query("BEGIN");
     const result = await fn(client);
     await client.query("COMMIT");
     return result;
   } catch (error) {
-    await client.query("ROLLBACK");
+    try {
+      await client.query("ROLLBACK");
+    } catch (rollbackErr) {
+      releaseError = rollbackErr instanceof Error ? rollbackErr : new Error("Rollback failed");
+      console.error("[db] Rollback failed:", releaseError.message);
+    }
     throw error;
   } finally {
-    client.release();
+    client.release(releaseError);
   }
 }
 

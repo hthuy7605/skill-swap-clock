@@ -4,11 +4,12 @@ import type { AppConfig } from "../config.js";
 import type { DbPool } from "../db/pool.js";
 import { createAuthHooks } from "../middleware/auth.js";
 import { listAdminReports, resolveReport } from "../services/reportService.js";
+import { noNullBytes } from "./validation.js";
 
 const idParamSchema = z.object({ id: z.string().uuid() });
 const resolveSchema = z.object({
-  action: z.enum(["DISMISS", "CANCEL_SESSION", "CLOSE_POST", "SUSPEND_USER"]),
-  note: z.string().trim().max(500).default(""),
+  action: z.enum(["DISMISS", "CANCEL_SESSION", "SETTLE_SESSION", "CLOSE_POST", "SUSPEND_USER"]),
+  note: noNullBytes(z.string().trim().max(500)).default(""),
 });
 
 export async function registerAdminRoutes(

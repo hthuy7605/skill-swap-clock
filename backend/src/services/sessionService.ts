@@ -171,9 +171,20 @@ export async function proposeSession(
       }
     }
 
-    // Lock the learner's user row and account for unsettled outgoing commitments
-    // so concurrent proposals cannot bypass the minimum balance floor.
-    await client.query("SELECT id FROM users WHERE id = $1 FOR UPDATE", [learnerId]);
+    const scheduledMs = Date.parse(input.scheduledStart);
+    const nowMs = Date.now();
+    const minMs = nowMs - 5 * 60_000;
+    const maxMs = nowMs + 180 * 24 * 60 * 60_000;
+    if (Number.isNaN(scheduledMs) || scheduledMs < minMs || scheduledMs > maxMs) {
+      throw new HttpError(
+        400,
+        "Session start time must be between now and 180 days from now.",
+      );
+    }
+
+    // Lock the learner's user row with FOR NO KEY UPDATE (never conflicts with FK FOR KEY SHARE
+    // locks on teacher_id during cross-bookings) while serializing same-learner overdraft checks.
+    await client.query("SELECT id FROM users WHERE id = $1 FOR NO KEY UPDATE", [learnerId]);
     const learnerBalance = await getUserBalanceMinutes(client, learnerId);
     const pendingRes = await client.query<{ reserved: string | null }>(
       `
@@ -271,7 +282,17 @@ export async function cancelSession(
       teacher_id: string;
       learner_id: string;
       status: SessionStatus;
-    }>("SELECT teacher_id, learner_id, status FROM sessions WHERE id = $1 FOR UPDATE", [sessionId]);
+      teacher_confirmed_at: Date | null;
+      learner_confirmed_at: Date | null;
+    }>(
+      `
+        SELECT teacher_id, learner_id, status, teacher_confirmed_at, learner_confirmed_at
+        FROM sessions
+        WHERE id = $1
+        FOR UPDATE
+      `,
+      [sessionId],
+    );
     const row = locked.rows[0];
     if (!row) throw new HttpError(404, "Session not found.");
     if (row.teacher_id !== callerId && row.learner_id !== callerId) {
@@ -279,6 +300,12 @@ export async function cancelSession(
     }
     if (row.status !== "PROPOSED" && row.status !== "ACCEPTED") {
       throw new HttpError(409, `Cannot cancel session in status ${row.status}.`);
+    }
+    if (row.teacher_confirmed_at !== null || row.learner_confirmed_at !== null) {
+      throw new HttpError(
+        409,
+        "Cannot cancel a session after a participant has confirmed completion. Submit a dispute report instead.",
+      );
     }
 
     await client.query(
@@ -304,6 +331,7 @@ export async function confirmSession(
       teacher_id: string;
       learner_id: string;
       skill_name: string;
+      scheduled_start: Date;
       duration_minutes: DurationMinutes;
       status: SessionStatus;
       teacher_confirmed_at: Date | null;
@@ -311,7 +339,7 @@ export async function confirmSession(
     }>(
       `
         SELECT
-          id, teacher_id, learner_id, skill_name, duration_minutes,
+          id, teacher_id, learner_id, skill_name, scheduled_start, duration_minutes,
           status, teacher_confirmed_at, learner_confirmed_at
         FROM sessions
         WHERE id = $1
@@ -338,6 +366,13 @@ export async function confirmSession(
       throw new HttpError(
         409,
         `Session cannot be confirmed while in status ${row.status}.`,
+      );
+    }
+
+    if (row.scheduled_start.getTime() > Date.now()) {
+      throw new HttpError(
+        409,
+        "Session cannot be confirmed before its scheduled start time.",
       );
     }
 

@@ -31,11 +31,17 @@ function loadLocalEnvFile(): void {
 }
 
 export function parseConfig(env: NodeJS.ProcessEnv): AppConfig {
-  const rawEnv = env["NODE_ENV"]?.trim() ?? "development";
-  const nodeEnv =
-    rawEnv === "production" || rawEnv === "test" || rawEnv === "development"
-      ? rawEnv
-      : "development";
+  const rawEnv = env["NODE_ENV"]?.trim();
+  let nodeEnv: "development" | "test" | "production";
+  if (!rawEnv) {
+    nodeEnv = "development";
+  } else if (rawEnv === "production" || rawEnv === "test" || rawEnv === "development") {
+    nodeEnv = rawEnv;
+  } else {
+    throw new Error(
+      `Invalid NODE_ENV "${rawEnv}". Expected "development", "test", or "production".`,
+    );
+  }
 
   const databaseUrl = env["DATABASE_URL"]?.trim() ?? "";
   if (!databaseUrl) {

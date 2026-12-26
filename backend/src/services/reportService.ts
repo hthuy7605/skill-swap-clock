@@ -1,6 +1,7 @@
 import { withTransaction, type DbPool } from "../db/pool.js";
 import {
   HttpError,
+  type DurationMinutes,
   type ModerationAction,
   type ReportDto,
   type ReportReason,
@@ -14,6 +15,9 @@ interface ReportRow {
   reporter_name?: string;
   target_type: ReportTargetType;
   target_id: string;
+  target_user_id: string | null;
+  target_summary?: string | null;
+  target_status?: string | null;
   reason: ReportReason;
   details: string;
   status: ReportStatus;
@@ -29,6 +33,8 @@ function toReportDto(row: ReportRow): ReportDto {
     ...(row.reporter_name !== undefined ? { reporterName: row.reporter_name } : {}),
     targetType: row.target_type,
     targetId: row.target_id,
+    ...(row.target_summary ? { targetSummary: row.target_summary } : {}),
+    ...(row.target_status ? { targetStatus: row.target_status } : {}),
     reason: row.reason,
     details: row.details,
     status: row.status,
@@ -49,6 +55,8 @@ export async function submitReport(
   },
 ): Promise<ReportDto> {
   return withTransaction(pool, async (client) => {
+    let targetUserId: string | null = null;
+
     if (input.targetType === "USER") {
       if (input.targetId === reporterId) {
         throw new HttpError(400, "You cannot report yourself.");
@@ -57,12 +65,15 @@ export async function submitReport(
         input.targetId,
       ]);
       if (!userRes.rows[0]) throw new HttpError(404, "Reported user not found.");
+      targetUserId = input.targetId;
     } else if (input.targetType === "POST") {
-      const postRes = await client.query<{ id: string }>(
-        "SELECT id FROM skill_posts WHERE id = $1",
+      const postRes = await client.query<{ id: string; user_id: string }>(
+        "SELECT id, user_id FROM skill_posts WHERE id = $1 FOR UPDATE",
         [input.targetId],
       );
-      if (!postRes.rows[0]) throw new HttpError(404, "Reported skill post not found.");
+      const post = postRes.rows[0];
+      if (!post) throw new HttpError(404, "Reported skill post not found.");
+      targetUserId = post.user_id;
     } else if (input.targetType === "SESSION") {
       const sessionRes = await client.query<{
         id: string;
@@ -77,6 +88,9 @@ export async function submitReport(
       if (session.teacher_id !== reporterId && session.learner_id !== reporterId) {
         throw new HttpError(403, "Only session participants can dispute a session.");
       }
+      targetUserId =
+        session.teacher_id === reporterId ? session.learner_id : session.teacher_id;
+
       // Immediately freeze unsettled sessions while remembering their prior state
       if (session.status === "PROPOSED" || session.status === "ACCEPTED") {
         await client.query(
@@ -93,15 +107,16 @@ export async function submitReport(
     try {
       const inserted = await client.query<ReportRow>(
         `
-          INSERT INTO reports (reporter_id, target_type, target_id, reason, details)
-          VALUES ($1, $2, $3, $4, $5)
-          RETURNING id, reporter_id, target_type, target_id, reason, details,
+          INSERT INTO reports (reporter_id, target_type, target_id, target_user_id, reason, details)
+          VALUES ($1, $2, $3, $4, $5, $6)
+          RETURNING id, reporter_id, target_type, target_id, target_user_id, reason, details,
                     status, resolution_note, created_at, resolved_at
         `,
         [
           reporterId,
           input.targetType,
           input.targetId,
+          targetUserId,
           input.reason,
           input.details.trim(),
         ],
@@ -125,7 +140,7 @@ export async function listMyReports(
 ): Promise<readonly ReportDto[]> {
   const res = await pool.query<ReportRow>(
     `
-      SELECT id, reporter_id, target_type, target_id, reason, details,
+      SELECT id, reporter_id, target_type, target_id, target_user_id, reason, details,
              status, resolution_note, created_at, resolved_at
       FROM reports
       WHERE reporter_id = $1
@@ -141,10 +156,33 @@ export async function listAdminReports(pool: DbPool): Promise<readonly ReportDto
     `
       SELECT
         r.id, r.reporter_id, u.display_name AS reporter_name,
-        r.target_type, r.target_id, r.reason, r.details,
-        r.status, r.resolution_note, r.created_at, r.resolved_at
+        r.target_type, r.target_id, r.target_user_id, r.reason, r.details,
+        r.status, r.resolution_note, r.created_at, r.resolved_at,
+        CASE
+          WHEN r.target_type = 'USER' THEN
+            'User: ' || COALESCE(tu.display_name, 'Deleted user')
+          WHEN r.target_type = 'POST' THEN
+            'Post: ' || COALESCE(sp.skill_name, 'Deleted post') ||
+            COALESCE(' (by ' || sp_owner.display_name || ')', '')
+          WHEN r.target_type = 'SESSION' THEN
+            'Session: ' || COALESCE(s.skill_name, 'Unknown session') ||
+            COALESCE(' (' || st.display_name || ' ↔ ' || sl.display_name || ')', '')
+          ELSE r.target_type
+        END AS target_summary,
+        CASE
+          WHEN r.target_type = 'USER' THEN tu.status
+          WHEN r.target_type = 'POST' THEN sp.status
+          WHEN r.target_type = 'SESSION' THEN s.status
+          ELSE NULL
+        END AS target_status
       FROM reports r
       INNER JOIN users u ON u.id = r.reporter_id
+      LEFT JOIN users tu ON r.target_type = 'USER' AND tu.id = r.target_id
+      LEFT JOIN skill_posts sp ON r.target_type = 'POST' AND sp.id = r.target_id
+      LEFT JOIN users sp_owner ON sp_owner.id = sp.user_id
+      LEFT JOIN sessions s ON r.target_type = 'SESSION' AND s.id = r.target_id
+      LEFT JOIN users st ON st.id = s.teacher_id
+      LEFT JOIN users sl ON sl.id = s.learner_id
       ORDER BY
         CASE WHEN r.status IN ('OPEN', 'UNDER_REVIEW') THEN 0 ELSE 1 END ASC,
         r.created_at DESC
@@ -160,9 +198,51 @@ export async function resolveReport(
   input: { action: ModerationAction; note: string },
 ): Promise<ReportDto> {
   return withTransaction(pool, async (client) => {
+    // Peek target first so SESSION locks always follow the global order: sessions -> reports
+    // (matching submitReport and serializing concurrent dismissals cleanly).
+    const metaRes = await client.query<{ target_type: ReportTargetType; target_id: string }>(
+      "SELECT target_type, target_id FROM reports WHERE id = $1",
+      [reportId],
+    );
+    const meta = metaRes.rows[0];
+    if (!meta) throw new HttpError(404, "Report not found.");
+
+    let lockedSession:
+      | {
+          id: string;
+          teacher_id: string;
+          learner_id: string;
+          skill_name: string;
+          duration_minutes: DurationMinutes;
+          status: string;
+          pre_dispute_status: string | null;
+        }
+      | undefined;
+
+    if (meta.target_type === "SESSION") {
+      const sRes = await client.query<{
+        id: string;
+        teacher_id: string;
+        learner_id: string;
+        skill_name: string;
+        duration_minutes: DurationMinutes;
+        status: string;
+        pre_dispute_status: string | null;
+      }>(
+        `
+          SELECT id, teacher_id, learner_id, skill_name, duration_minutes, status, pre_dispute_status
+          FROM sessions
+          WHERE id = $1
+          FOR UPDATE
+        `,
+        [meta.target_id],
+      );
+      lockedSession = sRes.rows[0];
+    }
+
     const locked = await client.query<ReportRow>(
       `
-        SELECT id, reporter_id, target_type, target_id, reason, details,
+        SELECT id, reporter_id, target_type, target_id, target_user_id, reason, details,
                status, resolution_note, created_at, resolved_at
         FROM reports
         WHERE id = $1
@@ -215,6 +295,45 @@ export async function resolveReport(
       if ((cancelled.rowCount ?? 0) === 0) {
         throw new HttpError(409, "Session is already finalized and cannot be cancelled.");
       }
+    } else if (input.action === "SETTLE_SESSION") {
+      if (report.target_type !== "SESSION") {
+        throw new HttpError(400, "SETTLE_SESSION requires a SESSION report target.");
+      }
+      if (!lockedSession || !["ACCEPTED", "DISPUTED"].includes(lockedSession.status)) {
+        throw new HttpError(
+          409,
+          "Only accepted or disputed sessions can be settled by a moderator.",
+        );
+      }
+      await client.query(
+        `
+          UPDATE sessions
+          SET status = 'SETTLED',
+              pre_dispute_status = NULL,
+              settled_at = NOW(),
+              updated_at = NOW()
+          WHERE id = $1
+        `,
+        [lockedSession.id],
+      );
+      await client.query(
+        `
+          INSERT INTO credit_ledger (user_id, session_id, entry_type, delta_minutes, note)
+          VALUES
+            ($1, $3, 'SESSION_EARN', $4, $5),
+            ($2, $3, 'SESSION_SPEND', $6, $7)
+          ON CONFLICT (session_id, user_id, entry_type) WHERE session_id IS NOT NULL DO NOTHING
+        `,
+        [
+          lockedSession.teacher_id,
+          lockedSession.learner_id,
+          lockedSession.id,
+          lockedSession.duration_minutes,
+          `Moderator settled ${lockedSession.skill_name} (${lockedSession.duration_minutes} min)`,
+          -lockedSession.duration_minutes,
+          `Moderator settled ${lockedSession.skill_name} (${lockedSession.duration_minutes} min)`,
+        ],
+      );
     } else if (input.action === "CLOSE_POST") {
       if (report.target_type !== "POST") {
         throw new HttpError(400, "CLOSE_POST requires a POST report target.");
@@ -224,10 +343,10 @@ export async function resolveReport(
         [report.target_id],
       );
     } else if (input.action === "SUSPEND_USER") {
-      let targetUserId: string | null = null;
-      if (report.target_type === "USER") {
+      let targetUserId = report.target_user_id;
+      if (!targetUserId && report.target_type === "USER") {
         targetUserId = report.target_id;
-      } else if (report.target_type === "POST") {
+      } else if (!targetUserId && report.target_type === "POST") {
         const postRes = await client.query<{ user_id: string }>(
           "SELECT user_id FROM skill_posts WHERE id = $1",
           [report.target_id],
@@ -235,7 +354,7 @@ export async function resolveReport(
         targetUserId = postRes.rows[0]?.user_id ?? null;
       }
       if (!targetUserId) {
-        throw new HttpError(400, "SUSPEND_USER requires a USER or POST report target.");
+        throw new HttpError(400, "Unable to identify reported user account for suspension.");
       }
       if (targetUserId === adminId) {
         throw new HttpError(400, "Moderators cannot suspend their own account.");
@@ -252,7 +371,7 @@ export async function resolveReport(
         UPDATE reports
         SET status = $1, resolved_by = $2, resolution_note = $3, resolved_at = NOW()
         WHERE id = $4
-        RETURNING id, reporter_id, target_type, target_id, reason, details,
+        RETURNING id, reporter_id, target_type, target_id, target_user_id, reason, details,
                   status, resolution_note, created_at, resolved_at
       `,
       [nextReportStatus, adminId, input.note.trim(), report.id],

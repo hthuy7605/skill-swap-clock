@@ -32,6 +32,8 @@ describe("normalizeSkill", () => {
     expect(normalizeSkill("JS")).toBe("javascript");
     expect(normalizeSkill("UX")).toBe("ui/ux");
     expect(normalizeSkill("Calculus")).toBe("calculus");
+    expect(normalizeSkill("constructor")).toBe("constructor");
+    expect(normalizeSkill("toString")).toBe("tostring");
   });
 });
 

@@ -30,6 +30,7 @@ export function SessionsTab({
   onOpenReport,
 }: SessionsTabProps) {
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [acceptNotesById, setAcceptNotesById] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
 
   const runAction = async (id: string, fn: () => Promise<unknown>) => {
@@ -72,6 +73,8 @@ export function SessionsTab({
             const myConfirmed = isTeacher
               ? session.teacherConfirmedAt !== null
               : session.learnerConfirmedAt !== null;
+            const anyConfirmed =
+              session.teacherConfirmedAt !== null || session.learnerConfirmedAt !== null;
             const partnerName = isTeacher
               ? session.learner.displayName
               : session.teacher.displayName;
@@ -154,6 +157,20 @@ export function SessionsTab({
                 <div className="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 pt-3">
                   {session.status === "PROPOSED" && isTeacher && (
                     <>
+                      <input
+                        type="text"
+                        maxLength={500}
+                        aria-label={`Meeting link or note for ${session.skillName}`}
+                        placeholder="Optional meeting link / room note"
+                        value={acceptNotesById[session.id] ?? ""}
+                        onChange={(e) =>
+                          setAcceptNotesById((prev) => ({
+                            ...prev,
+                            [session.id]: e.target.value,
+                          }))
+                        }
+                        className="min-w-48 flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs focus:border-indigo-600 focus:outline-none"
+                      />
                       <button
                         type="button"
                         disabled={busy}
@@ -171,7 +188,10 @@ export function SessionsTab({
                         disabled={busy}
                         onClick={() =>
                           void runAction(session.id, () =>
-                            respondSessionApi(session.id, { action: "ACCEPT" }),
+                            respondSessionApi(session.id, {
+                              action: "ACCEPT",
+                              meetingNotes: acceptNotesById[session.id]?.trim() || undefined,
+                            }),
                           )
                         }
                         className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
@@ -181,18 +201,19 @@ export function SessionsTab({
                     </>
                   )}
 
-                  {(session.status === "PROPOSED" || session.status === "ACCEPTED") && (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() =>
-                        void runAction(session.id, () => cancelSessionApi(session.id))
-                      }
-                      className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
-                    >
-                      Cancel
-                    </button>
-                  )}
+                  {(session.status === "PROPOSED" || session.status === "ACCEPTED") &&
+                    !anyConfirmed && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          void runAction(session.id, () => cancelSessionApi(session.id))
+                        }
+                        className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                      >
+                        Cancel
+                      </button>
+                    )}
 
                   {session.status === "ACCEPTED" && !myConfirmed && (
                     <button

@@ -83,7 +83,7 @@ CREATE INDEX IF NOT EXISTS idx_sessions_teacher_status
 CREATE INDEX IF NOT EXISTS idx_sessions_learner_status
   ON sessions (learner_id, status, scheduled_start DESC);
 
--- Append-only credit ledger: never update or delete rows in application code.
+-- Append-only credit ledger: never update or delete rows in application code or SQL.
 CREATE TABLE IF NOT EXISTS credit_ledger (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
@@ -93,8 +93,30 @@ CREATE TABLE IF NOT EXISTS credit_ledger (
   ),
   delta_minutes INTEGER NOT NULL CHECK (delta_minutes <> 0),
   note TEXT NOT NULL DEFAULT '' CHECK (char_length(note) <= 240),
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  CHECK (
+    (entry_type IN ('SIGNUP_BONUS', 'SESSION_EARN') AND delta_minutes > 0)
+    OR (entry_type = 'SESSION_SPEND' AND delta_minutes < 0)
+    OR (entry_type = 'ADMIN_ADJUSTMENT' AND delta_minutes <> 0)
+  ),
+  CHECK (
+    entry_type NOT IN ('SESSION_EARN', 'SESSION_SPEND')
+    OR session_id IS NOT NULL
+  )
 );
+
+CREATE OR REPLACE FUNCTION prevent_credit_ledger_mutation()
+RETURNS TRIGGER AS $$
+BEGIN
+  RAISE EXCEPTION 'credit_ledger is append-only; updates and deletes are prohibited';
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS trg_credit_ledger_append_only ON credit_ledger;
+CREATE TRIGGER trg_credit_ledger_append_only
+  BEFORE UPDATE OR DELETE ON credit_ledger
+  FOR EACH ROW
+  EXECUTE FUNCTION prevent_credit_ledger_mutation();
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_ledger_unique_session_entry
   ON credit_ledger (session_id, user_id, entry_type)
@@ -112,6 +134,7 @@ CREATE TABLE IF NOT EXISTS reports (
   reporter_id UUID NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
   target_type TEXT NOT NULL CHECK (target_type IN ('USER', 'POST', 'SESSION')),
   target_id UUID NOT NULL,
+  target_user_id UUID NULL REFERENCES users(id) ON DELETE SET NULL,
   reason TEXT NOT NULL CHECK (
     reason IN (
       'NO_SHOW',
@@ -144,7 +167,7 @@ CREATE TABLE IF NOT EXISTS moderation_logs (
   report_id UUID NOT NULL REFERENCES reports(id) ON DELETE RESTRICT,
   admin_id UUID NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
   action TEXT NOT NULL CHECK (
-    action IN ('DISMISS', 'CANCEL_SESSION', 'CLOSE_POST', 'SUSPEND_USER')
+    action IN ('DISMISS', 'CANCEL_SESSION', 'SETTLE_SESSION', 'CLOSE_POST', 'SUSPEND_USER')
   ),
   note TEXT NOT NULL DEFAULT '' CHECK (char_length(note) <= 500),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
