@@ -144,7 +144,8 @@ npm run build
 - **No Hardcoded Secrets:** `DATABASE_URL` and `JWT_SECRET` (minimum 32 chars) must come from environment variables; the server fails fast on startup if missing or too weak. `.env` is excluded via `.gitignore`.
 - **PII Minimization:** No phone numbers, physical addresses, or student IDs are collected. `email` and `password_hash` are never returned in `/posts`, `/matches`, `/sessions`, or `/reports` responses (enforced by automated integration test).
 - **Safe Auth & Transport:** Passwords are hashed with Node `crypto.scrypt` + random 16-byte salt and verified with `crypto.timingSafeEqual`. Auth sessions use HS256 JWTs inside `HttpOnly; SameSite=Lax` cookies.
-- **Abuse Controls:** Rate limiting guards `/api/v1/auth/*` and `POST /api/v1/reports`. Parameterized SQL queries are used everywhere.
+- **Abuse Controls:** Rate limiting guards `/api/v1/auth/*` and `POST /api/v1/reports` (behind Nginx with `trustProxy: true`; client IPs are processed transiently in memory for throttling only and never persisted). Parameterized SQL queries are used everywhere.
+- **HTTPS Cookie Note:** Set `COOKIE_SECURE=true` in production behind TLS. `docker-compose.yml` defaults `COOKIE_SECURE=false` for local plain-HTTP access on `http://localhost:3000`.
 - **100% Free & Open-Source Tooling:** Node.js, Fastify, PostgreSQL, React, Vite, Tailwind CSS, Zod, `jose`, Vitest, Docker, Nginx.
 
 ---

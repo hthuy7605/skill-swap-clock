@@ -35,22 +35,28 @@ export function computeOverlaps(
     }
   }
 
-  // Deduplicate identical windows and sort deterministically by day then start time.
-  const seen = new Set<string>();
-  const unique: OverlappingSlot[] = [];
+  // Merge overlapping windows per day so double-listed slots never inflate scores or minutes.
+  overlaps.sort((x, y) => {
+    if (x.dayOfWeek !== y.dayOfWeek) return x.dayOfWeek - y.dayOfWeek;
+    if (x.startMinute !== y.startMinute) return x.startMinute - y.startMinute;
+    return y.endMinute - x.endMinute;
+  });
+
+  const merged: OverlappingSlot[] = [];
   for (const item of overlaps) {
-    const key = `${item.dayOfWeek}:${item.startMinute}:${item.endMinute}`;
-    if (!seen.has(key)) {
-      seen.add(key);
-      unique.push(item);
+    const prev = merged[merged.length - 1];
+    if (prev && prev.dayOfWeek === item.dayOfWeek && item.startMinute <= prev.endMinute) {
+      const endMinute = Math.max(prev.endMinute, item.endMinute);
+      merged[merged.length - 1] = {
+        dayOfWeek: prev.dayOfWeek,
+        startMinute: prev.startMinute,
+        endMinute,
+        durationMinutes: endMinute - prev.startMinute,
+      };
+    } else {
+      merged.push(item);
     }
   }
 
-  unique.sort((x, y) => {
-    if (x.dayOfWeek !== y.dayOfWeek) return x.dayOfWeek - y.dayOfWeek;
-    if (x.startMinute !== y.startMinute) return x.startMinute - y.startMinute;
-    return y.durationMinutes - x.durationMinutes;
-  });
-
-  return unique;
+  return merged;
 }

@@ -24,6 +24,14 @@ describe("config & auth crypto primitives", () => {
     });
     expect(valid.port).toBe(8080);
     expect(valid.cookieSecure).toBe(true);
+
+    expect(() =>
+      parseConfig({
+        NODE_ENV: "production",
+        DATABASE_URL: "postgresql://u:p@localhost/db",
+        JWT_SECRET: "replace-with-a-random-secret-at-least-32-chars-long",
+      }),
+    ).toThrow(/placeholder/i);
   });
 
   it("hashes and verifies passwords with random salt using scrypt", async () => {

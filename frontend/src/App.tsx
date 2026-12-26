@@ -59,6 +59,7 @@ export default function App() {
   const [ledger, setLedger] = useState<LedgerResponse>(EMPTY_LEDGER);
   const [myReports, setMyReports] = useState<ReportRecord[]>([]);
   const [adminReports, setAdminReports] = useState<ReportRecord[]>([]);
+  const [workspaceError, setWorkspaceError] = useState<string | null>(null);
   const [reportTarget, setReportTarget] = useState<{
     targetType: ReportTargetType;
     targetId: string;
@@ -67,6 +68,7 @@ export default function App() {
 
   const loadWorkspace = useCallback(
     async (currentUser: AuthUser, overlapOnly: boolean) => {
+      setWorkspaceError(null);
       const [postsRes, availRes, matchesRes, sessionsRes, ledgerRes, myRepRes] =
         await Promise.all([
           fetchPosts({ mine: true }),
@@ -101,7 +103,13 @@ export default function App() {
     fetchMe()
       .then(async (me) => {
         setUser(me);
-        await loadWorkspace(me, false);
+        try {
+          await loadWorkspace(me, false);
+        } catch (err) {
+          setWorkspaceError(
+            err instanceof Error ? err.message : "Failed to load workspace data.",
+          );
+        }
       })
       .catch(() => {
         setUser(null);
@@ -114,11 +122,20 @@ export default function App() {
   const handleAuthenticated = async (authedUser: AuthUser) => {
     setUser(authedUser);
     setActiveTab("matches");
-    await loadWorkspace(authedUser, requireOverlap);
+    try {
+      await loadWorkspace(authedUser, requireOverlap);
+    } catch (err) {
+      setWorkspaceError(err instanceof Error ? err.message : "Failed to load workspace data.");
+    }
   };
 
   const handleLogout = async () => {
-    await logoutApi();
+    try {
+      await logoutApi();
+    } catch (err) {
+      setWorkspaceError(err instanceof Error ? err.message : "Sign out request failed.");
+      return;
+    }
     setUser(null);
     setMyPosts([]);
     setMatches([]);
@@ -126,19 +143,27 @@ export default function App() {
     setLedger(EMPTY_LEDGER);
     setMyReports([]);
     setAdminReports([]);
+    setWorkspaceError(null);
   };
 
   const handleToggleOverlap = async (next: boolean) => {
-    setRequireOverlap(next);
-    if (user) {
+    setWorkspaceError(null);
+    if (!user) return;
+    try {
       const nextMatches = await fetchMatches({ requireOverlap: next });
+      setRequireOverlap(next);
       setMatches(nextMatches);
+    } catch (err) {
+      setWorkspaceError(err instanceof Error ? err.message : "Failed to refresh matches.");
     }
   };
 
   const refreshAll = async () => {
-    if (user) {
+    if (!user) return;
+    try {
       await loadWorkspace(user, requireOverlap);
+    } catch (err) {
+      setWorkspaceError(err instanceof Error ? err.message : "Failed to refresh workspace.");
     }
   };
 
@@ -238,6 +263,14 @@ export default function App() {
       </header>
 
       <main className="mx-auto max-w-6xl px-4 py-6">
+        {workspaceError && (
+          <div
+            role="alert"
+            className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs text-rose-800"
+          >
+            {workspaceError}
+          </div>
+        )}
         {activeTab === "matches" && (
           <MatchesTab
             matches={matches}

@@ -52,6 +52,17 @@ describe("computeOverlaps", () => {
     const b = [{ dayOfWeek: 2, startMinute: 600, endMinute: 720 }];
     expect(computeOverlaps(a, b, 30)).toEqual([]);
   });
+
+  it("merges overlapping availability windows instead of double-counting", () => {
+    const a = [
+      { dayOfWeek: 1, startMinute: 1080, endMinute: 1200 },
+      { dayOfWeek: 1, startMinute: 1110, endMinute: 1260 },
+    ];
+    const b = [{ dayOfWeek: 1, startMinute: 1080, endMinute: 1260 }];
+    expect(computeOverlaps(a, b, 30)).toEqual([
+      { dayOfWeek: 1, startMinute: 1080, endMinute: 1260, durationMinutes: 180 },
+    ]);
+  });
 });
 
 describe("findMatches", () => {

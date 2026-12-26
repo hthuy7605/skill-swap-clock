@@ -215,5 +215,104 @@ describe("Reporting freeze, moderation controls, and PII protection (PostgreSQL)
       [offerPostId],
     );
     expect(postStatus.rows[0]?.status).toBe("CLOSED");
+
+    // Owner cannot reopen a CLOSED post
+    const reopenAttempt = await ctx.app.inject({
+      method: "PATCH",
+      url: `/api/v1/posts/${offerPostId}`,
+      headers: { cookie: maya.cookie },
+      payload: { status: "OPEN" },
+    });
+    expect([403, 409]).toContain(reopenAttempt.statusCode);
+  });
+
+  it("preserves PROPOSED status and hides meeting_notes across dispute and dismiss", async () => {
+    const teacher = await registerTestUser(ctx.app, {
+      email: "pd-teacher@test.local",
+      displayName: "PD Teacher",
+    });
+    const learner = await registerTestUser(ctx.app, {
+      email: "pd-learner@test.local",
+      displayName: "PD Learner",
+    });
+    const admin = await createAdminUser(ctx.pool, ctx.app, "pd-admin@test.local");
+
+    const offerRes = await ctx.app.inject({
+      method: "POST",
+      url: "/api/v1/posts",
+      headers: { cookie: teacher.cookie },
+      payload: {
+        postType: "OFFER",
+        skillName: "Python",
+        category: "Programming",
+        level: "ADVANCED",
+        deliveryMode: "ONLINE",
+        durationMinutes: 60,
+        description: "Python basics",
+      },
+    });
+    const offerPostId = offerRes.json<{ post: { id: string } }>().post.id;
+
+    const proposeRes = await ctx.app.inject({
+      method: "POST",
+      url: "/api/v1/sessions",
+      headers: { cookie: learner.cookie },
+      payload: {
+        offerPostId,
+        scheduledStart: new Date(Date.now() + 86_400_000).toISOString(),
+        durationMinutes: 60,
+        meetingNotes: "Should stay hidden",
+      },
+    });
+    const sessionId = proposeRes.json<{ session: { id: string } }>().session.id;
+
+    const repRes = await ctx.app.inject({
+      method: "POST",
+      url: "/api/v1/reports",
+      headers: { cookie: teacher.cookie },
+      payload: {
+        targetType: "SESSION",
+        targetId: sessionId,
+        reason: "SPAM",
+        details: "Disputing unaccepted proposal",
+      },
+    });
+    expect(repRes.statusCode).toBe(201);
+    const reportId = repRes.json<{ report: { id: string } }>().report.id;
+
+    // meetingNotes MUST remain hidden while disputing a never-accepted PROPOSED session
+    const disputedList = await ctx.app.inject({
+      method: "GET",
+      url: "/api/v1/sessions",
+      headers: { cookie: teacher.cookie },
+    });
+    expect(disputedList.json().sessions[0].status).toBe("DISPUTED");
+    expect(disputedList.json().sessions[0].meetingNotes).toBe("");
+
+    // Mismatched moderator action rejected
+    const wrongAction = await ctx.app.inject({
+      method: "POST",
+      url: `/api/v1/admin/reports/${reportId}/resolve`,
+      headers: { cookie: admin.cookie },
+      payload: { action: "CLOSE_POST", note: "Wrong target type" },
+    });
+    expect(wrongAction.statusCode).toBe(400);
+
+    // Dismissing restores PROPOSED (never auto-accepts!)
+    const dismissRes = await ctx.app.inject({
+      method: "POST",
+      url: `/api/v1/admin/reports/${reportId}/resolve`,
+      headers: { cookie: admin.cookie },
+      payload: { action: "DISMISS", note: "Cleared" },
+    });
+    expect(dismissRes.statusCode).toBe(200);
+
+    const restoredList = await ctx.app.inject({
+      method: "GET",
+      url: "/api/v1/sessions",
+      headers: { cookie: teacher.cookie },
+    });
+    expect(restoredList.json().sessions[0].status).toBe("PROPOSED");
+    expect(restoredList.json().sessions[0].meetingNotes).toBe("");
   });
 });

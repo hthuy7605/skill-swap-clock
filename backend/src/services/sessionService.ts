@@ -22,6 +22,7 @@ interface SessionJoinRow {
   duration_minutes: DurationMinutes;
   meeting_notes: string;
   status: SessionStatus;
+  pre_dispute_status: "PROPOSED" | "ACCEPTED" | null;
   teacher_confirmed_at: Date | null;
   learner_confirmed_at: Date | null;
   settled_at: Date | null;
@@ -38,7 +39,7 @@ const SESSION_SELECT_SQL = `
   SELECT
     s.id, s.offer_post_id, s.request_post_id, s.teacher_id, s.learner_id,
     s.skill_name, s.scheduled_start, s.duration_minutes, s.meeting_notes,
-    s.status, s.teacher_confirmed_at, s.learner_confirmed_at, s.settled_at,
+    s.status, s.pre_dispute_status, s.teacher_confirmed_at, s.learner_confirmed_at, s.settled_at,
     s.created_at,
     t.display_name AS teacher_name, t.campus_major AS teacher_major, t.timezone AS teacher_tz,
     l.display_name AS learner_name, l.campus_major AS learner_major, l.timezone AS learner_tz
@@ -47,8 +48,15 @@ const SESSION_SELECT_SQL = `
   INNER JOIN users l ON l.id = s.learner_id
 `;
 
-function canViewMeetingNotes(status: SessionStatus): boolean {
-  return status === "ACCEPTED" || status === "SETTLED" || status === "DISPUTED";
+function canViewMeetingNotes(
+  status: SessionStatus,
+  preDisputeStatus: "PROPOSED" | "ACCEPTED" | null,
+): boolean {
+  return (
+    status === "ACCEPTED" ||
+    status === "SETTLED" ||
+    (status === "DISPUTED" && preDisputeStatus === "ACCEPTED")
+  );
 }
 
 function toSessionDto(row: SessionJoinRow, viewerId: string): SessionDto {
@@ -72,7 +80,10 @@ function toSessionDto(row: SessionJoinRow, viewerId: string): SessionDto {
     skillName: row.skill_name,
     scheduledStart: row.scheduled_start.toISOString(),
     durationMinutes: row.duration_minutes,
-    meetingNotes: isParticipant && canViewMeetingNotes(row.status) ? row.meeting_notes : "",
+    meetingNotes:
+      isParticipant && canViewMeetingNotes(row.status, row.pre_dispute_status)
+        ? row.meeting_notes
+        : "",
     status: row.status,
     teacherConfirmedAt: row.teacher_confirmed_at?.toISOString() ?? null,
     learnerConfirmedAt: row.learner_confirmed_at?.toISOString() ?? null,
@@ -149,20 +160,34 @@ export async function proposeSession(
 
     if (input.requestPostId) {
       const reqRes = await client.query<{ id: string }>(
-        "SELECT id FROM skill_posts WHERE id = $1 AND post_type = 'REQUEST'",
-        [input.requestPostId],
+        `
+          SELECT id FROM skill_posts
+          WHERE id = $1 AND post_type = 'REQUEST' AND user_id = $2 AND status = 'OPEN'
+        `,
+        [input.requestPostId, learnerId],
       );
       if (!reqRes.rows[0]) {
-        throw new HttpError(404, "Referenced request post not found.");
+        throw new HttpError(404, "Referenced open request post not found.");
       }
     }
 
-    // Prevent deadlock for new learners while capping maximum negative balance.
+    // Lock the learner's user row and account for unsettled outgoing commitments
+    // so concurrent proposals cannot bypass the minimum balance floor.
+    await client.query("SELECT id FROM users WHERE id = $1 FOR UPDATE", [learnerId]);
     const learnerBalance = await getUserBalanceMinutes(client, learnerId);
-    if (learnerBalance - input.durationMinutes < MIN_BALANCE_FLOOR_MINUTES) {
+    const pendingRes = await client.query<{ reserved: string | null }>(
+      `
+        SELECT COALESCE(SUM(duration_minutes), 0)::text AS reserved
+        FROM sessions
+        WHERE learner_id = $1 AND status IN ('PROPOSED', 'ACCEPTED', 'DISPUTED')
+      `,
+      [learnerId],
+    );
+    const reservedMinutes = Number(pendingRes.rows[0]?.reserved ?? "0");
+    if (learnerBalance - reservedMinutes - input.durationMinutes < MIN_BALANCE_FLOOR_MINUTES) {
       throw new HttpError(
         409,
-        `Insufficient time credits. Minimum allowed balance is ${MIN_BALANCE_FLOOR_MINUTES} minutes.`,
+        `Insufficient available time credits after pending sessions. Minimum allowed balance is ${MIN_BALANCE_FLOOR_MINUTES} minutes.`,
       );
     }
 

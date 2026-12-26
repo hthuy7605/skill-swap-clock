@@ -15,6 +15,11 @@ interface MatchesTabProps {
   }) => void;
 }
 
+function toLocalDateTimeInputValue(date: Date): string {
+  const offsetMs = date.getTimezoneOffset() * 60_000;
+  return new Date(date.getTime() - offsetMs).toISOString().slice(0, 16);
+}
+
 export function MatchesTab({
   matches,
   requireOverlap,
@@ -23,10 +28,9 @@ export function MatchesTab({
   onOpenReport,
 }: MatchesTabProps) {
   const [selectedMatch, setSelectedMatch] = useState<MatchResult | null>(null);
-  const [scheduledDate, setScheduledDate] = useState(() => {
-    const d = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000);
-    return d.toISOString().slice(0, 16);
-  });
+  const [scheduledDate, setScheduledDate] = useState(() =>
+    toLocalDateTimeInputValue(new Date(Date.now() + 2 * 24 * 60 * 60 * 1000)),
+  );
   const [durationMinutes, setDurationMinutes] = useState<DurationMinutes>(60);
   const [meetingNotes, setMeetingNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -34,6 +38,7 @@ export function MatchesTab({
 
   const openProposal = (match: MatchResult) => {
     setSelectedMatch(match);
+    setScheduledDate(toLocalDateTimeInputValue(new Date(Date.now() + 2 * 24 * 60 * 60 * 1000)));
     setDurationMinutes(match.candidatePost.durationMinutes);
     setMeetingNotes("");
     setError(null);
@@ -244,6 +249,7 @@ export function MatchesTab({
                   id="session-start"
                   type="datetime-local"
                   required
+                  min={toLocalDateTimeInputValue(new Date())}
                   value={scheduledDate}
                   onChange={(e) => setScheduledDate(e.target.value)}
                   className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-600 focus:outline-none"

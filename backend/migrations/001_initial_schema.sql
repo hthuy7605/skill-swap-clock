@@ -69,6 +69,7 @@ CREATE TABLE IF NOT EXISTS sessions (
   status TEXT NOT NULL DEFAULT 'PROPOSED' CHECK (
     status IN ('PROPOSED', 'ACCEPTED', 'SETTLED', 'DECLINED', 'CANCELLED', 'DISPUTED')
   ),
+  pre_dispute_status TEXT NULL CHECK (pre_dispute_status IN ('PROPOSED', 'ACCEPTED')),
   teacher_confirmed_at TIMESTAMPTZ NULL,
   learner_confirmed_at TIMESTAMPTZ NULL,
   settled_at TIMESTAMPTZ NULL,

@@ -194,8 +194,8 @@ export async function updateSkillPost(
     status?: PostStatus;
   },
 ): Promise<SkillPostDto> {
-  const existing = await pool.query<{ user_id: string }>(
-    "SELECT user_id FROM skill_posts WHERE id = $1",
+  const existing = await pool.query<{ user_id: string; status: PostStatus }>(
+    "SELECT user_id, status FROM skill_posts WHERE id = $1",
     [postId],
   );
   const found = existing.rows[0];
@@ -204,6 +204,9 @@ export async function updateSkillPost(
   }
   if (found.user_id !== userId) {
     throw new HttpError(403, "You can only edit your own skill posts.");
+  }
+  if (found.status === "CLOSED" && patch.status !== undefined && patch.status !== "CLOSED") {
+    throw new HttpError(409, "Closed skill posts cannot be reopened.");
   }
 
   const updates: string[] = ["updated_at = NOW()"];

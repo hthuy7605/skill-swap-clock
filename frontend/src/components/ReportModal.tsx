@@ -76,8 +76,9 @@ export function ReportModal({
 
         {targetType === "SESSION" && (
           <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-            Submitting a session dispute immediately freezes the session as{" "}
-            <strong>DISPUTED</strong> so no credits can settle until a moderator reviews it.
+            Unsettled sessions (<strong>PROPOSED</strong> or <strong>ACCEPTED</strong>) are
+            immediately frozen as <strong>DISPUTED</strong> so credits cannot settle until a
+            moderator reviews the report.
           </p>
         )}
 

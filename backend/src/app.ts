@@ -18,6 +18,7 @@ import { registerSessionRoutes } from "./routes/sessions.js";
 export async function buildApp(config: AppConfig, pool: DbPool): Promise<FastifyInstance> {
   const app = Fastify({
     logger: false,
+    trustProxy: true,
   });
 
   await app.register(cookie);

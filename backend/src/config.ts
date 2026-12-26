@@ -15,6 +15,8 @@ export interface AppConfig {
 
 const DEFAULT_CORS_ORIGINS = "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000";
 
+const PLACEHOLDER_JWT_SECRET = "replace-with-a-random-secret-at-least-32-chars-long";
+
 function loadLocalEnvFile(): void {
   const currentDir = path.dirname(fileURLToPath(import.meta.url));
   const candidates = [
@@ -43,6 +45,11 @@ export function parseConfig(env: NodeJS.ProcessEnv): AppConfig {
   const jwtSecret = env["JWT_SECRET"]?.trim() ?? "";
   if (jwtSecret.length < 32) {
     throw new Error("JWT_SECRET must be set and at least 32 characters long.");
+  }
+  if (nodeEnv === "production" && jwtSecret === PLACEHOLDER_JWT_SECRET) {
+    throw new Error(
+      "JWT_SECRET is still set to the example placeholder value. Generate a unique secret.",
+    );
   }
 
   const host = env["HOST"]?.trim() || "0.0.0.0";

@@ -77,11 +77,15 @@ export async function submitReport(
       if (session.teacher_id !== reporterId && session.learner_id !== reporterId) {
         throw new HttpError(403, "Only session participants can dispute a session.");
       }
-      // Immediately freeze unsettled sessions so credits cannot be recorded during review
+      // Immediately freeze unsettled sessions while remembering their prior state
       if (session.status === "PROPOSED" || session.status === "ACCEPTED") {
         await client.query(
-          "UPDATE sessions SET status = 'DISPUTED', updated_at = NOW() WHERE id = $1",
-          [session.id],
+          `
+            UPDATE sessions
+            SET pre_dispute_status = $2, status = 'DISPUTED', updated_at = NOW()
+            WHERE id = $1
+          `,
+          [session.id, session.status],
         );
       }
     }
@@ -188,22 +192,33 @@ export async function resolveReport(
         await client.query(
           `
             UPDATE sessions
-            SET status = 'ACCEPTED', updated_at = NOW()
+            SET status = COALESCE(pre_dispute_status, 'PROPOSED'),
+                pre_dispute_status = NULL,
+                updated_at = NOW()
             WHERE id = $1 AND status = 'DISPUTED'
           `,
           [report.target_id],
         );
       }
-    } else if (input.action === "CANCEL_SESSION" && report.target_type === "SESSION") {
-      await client.query(
+    } else if (input.action === "CANCEL_SESSION") {
+      if (report.target_type !== "SESSION") {
+        throw new HttpError(400, "CANCEL_SESSION requires a SESSION report target.");
+      }
+      const cancelled = await client.query(
         `
           UPDATE sessions
-          SET status = 'CANCELLED', updated_at = NOW()
+          SET status = 'CANCELLED', pre_dispute_status = NULL, updated_at = NOW()
           WHERE id = $1 AND status IN ('PROPOSED', 'ACCEPTED', 'DISPUTED')
         `,
         [report.target_id],
       );
-    } else if (input.action === "CLOSE_POST" && report.target_type === "POST") {
+      if ((cancelled.rowCount ?? 0) === 0) {
+        throw new HttpError(409, "Session is already finalized and cannot be cancelled.");
+      }
+    } else if (input.action === "CLOSE_POST") {
+      if (report.target_type !== "POST") {
+        throw new HttpError(400, "CLOSE_POST requires a POST report target.");
+      }
       await client.query(
         "UPDATE skill_posts SET status = 'CLOSED', updated_at = NOW() WHERE id = $1",
         [report.target_id],

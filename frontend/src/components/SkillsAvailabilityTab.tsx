@@ -71,6 +71,14 @@ export function SkillsAvailabilityTab({
   };
 
   const handleAddSlot = async () => {
+    if (!Number.isInteger(startHour) || !Number.isInteger(endHour)) {
+      setSlotError("Start and end hours must be whole numbers.");
+      return;
+    }
+    if (startHour < 0 || startHour > 23 || endHour < 1 || endHour > 24) {
+      setSlotError("Start hour must be 0–23 and end hour must be 1–24.");
+      return;
+    }
     const startMinute = startHour * 60;
     const endMinute = endHour * 60;
     if (endMinute - startMinute < 30) {
@@ -103,9 +111,14 @@ export function SkillsAvailabilityTab({
   };
 
   const handleTogglePostStatus = async (post: SkillPost) => {
-    const next = post.status === "OPEN" ? "PAUSED" : "OPEN";
-    await updatePostStatusApi(post.id, next);
-    await onRefresh();
+    setPostError(null);
+    try {
+      const next = post.status === "OPEN" ? "PAUSED" : "OPEN";
+      await updatePostStatusApi(post.id, next);
+      await onRefresh();
+    } catch (err) {
+      setPostError(err instanceof Error ? err.message : "Could not update post status.");
+    }
   };
 
   const handleDeletePost = async (postId: string) => {

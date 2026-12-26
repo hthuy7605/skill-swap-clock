@@ -236,4 +236,92 @@ describe("Sessions dual confirmation & duplicate-credit prevention (PostgreSQL)"
       ),
     ).rejects.toMatchObject({ code: "23505" });
   });
+
+  it("prevents overdraft bypass via unreserved pending sessions and blocks cross-user requestPostId", async () => {
+    const teacher = await registerTestUser(ctx.app, {
+      email: "od-teacher@test.local",
+      displayName: "OD Teacher",
+    });
+    const learner = await registerTestUser(ctx.app, {
+      email: "od-learner@test.local",
+      displayName: "OD Learner",
+    });
+    const other = await registerTestUser(ctx.app, {
+      email: "od-other@test.local",
+      displayName: "OD Other",
+    });
+
+    const offerRes = await ctx.app.inject({
+      method: "POST",
+      url: "/api/v1/posts",
+      headers: { cookie: teacher.cookie },
+      payload: {
+        postType: "OFFER",
+        skillName: "TypeScript",
+        category: "Programming",
+        level: "ADVANCED",
+        deliveryMode: "ONLINE",
+        durationMinutes: 120,
+        description: "Deep dive TS",
+      },
+    });
+    const offerPostId = offerRes.json<{ post: { id: string } }>().post.id;
+
+    const otherReqRes = await ctx.app.inject({
+      method: "POST",
+      url: "/api/v1/posts",
+      headers: { cookie: other.cookie },
+      payload: {
+        postType: "REQUEST",
+        skillName: "TypeScript",
+        category: "Programming",
+        level: "BEGINNER",
+        deliveryMode: "ONLINE",
+        durationMinutes: 120,
+        description: "Other student's request",
+      },
+    });
+    const otherReqId = otherReqRes.json<{ post: { id: string } }>().post.id;
+
+    // Cross-user requestPostId must be rejected
+    const hijack = await ctx.app.inject({
+      method: "POST",
+      url: "/api/v1/sessions",
+      headers: { cookie: learner.cookie },
+      payload: {
+        offerPostId,
+        requestPostId: otherReqId,
+        scheduledStart: new Date(Date.now() + 86_400_000).toISOString(),
+        durationMinutes: 60,
+      },
+    });
+    expect(hijack.statusCode).toBe(404);
+
+    // Learner starts with +120m and floor is -60m -> max pending commitment is 180m
+    // Proposing two concurrent 120m sessions (total 240m) must allow only 1
+    const [p1, p2] = await Promise.all([
+      ctx.app.inject({
+        method: "POST",
+        url: "/api/v1/sessions",
+        headers: { cookie: learner.cookie },
+        payload: {
+          offerPostId,
+          scheduledStart: new Date(Date.now() + 86_400_000).toISOString(),
+          durationMinutes: 120,
+        },
+      }),
+      ctx.app.inject({
+        method: "POST",
+        url: "/api/v1/sessions",
+        headers: { cookie: learner.cookie },
+        payload: {
+          offerPostId,
+          scheduledStart: new Date(Date.now() + 172_800_000).toISOString(),
+          durationMinutes: 120,
+        },
+      }),
+    ]);
+    const codes = [p1.statusCode, p2.statusCode].sort();
+    expect(codes).toEqual([201, 409]);
+  });
 });
