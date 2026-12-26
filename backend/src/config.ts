@@ -1,0 +1,75 @@
+import { existsSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { config as loadDotenv } from "dotenv";
+
+export interface AppConfig {
+  readonly nodeEnv: "development" | "test" | "production";
+  readonly host: string;
+  readonly port: number;
+  readonly databaseUrl: string;
+  readonly jwtSecret: string;
+  readonly corsOrigins: readonly string[];
+  readonly cookieSecure: boolean;
+}
+
+const DEFAULT_CORS_ORIGINS = "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000";
+
+function loadLocalEnvFile(): void {
+  const currentDir = path.dirname(fileURLToPath(import.meta.url));
+  const candidates = [
+    path.resolve(process.cwd(), ".env"),
+    path.resolve(currentDir, "../../.env"),
+  ];
+  for (const candidate of candidates) {
+    if (existsSync(candidate)) {
+      loadDotenv({ path: candidate, override: false });
+    }
+  }
+}
+
+export function parseConfig(env: NodeJS.ProcessEnv): AppConfig {
+  const rawEnv = env["NODE_ENV"]?.trim() ?? "development";
+  const nodeEnv =
+    rawEnv === "production" || rawEnv === "test" || rawEnv === "development"
+      ? rawEnv
+      : "development";
+
+  const databaseUrl = env["DATABASE_URL"]?.trim() ?? "";
+  if (!databaseUrl) {
+    throw new Error("Missing required environment variable DATABASE_URL.");
+  }
+
+  const jwtSecret = env["JWT_SECRET"]?.trim() ?? "";
+  if (jwtSecret.length < 32) {
+    throw new Error("JWT_SECRET must be set and at least 32 characters long.");
+  }
+
+  const host = env["HOST"]?.trim() || "0.0.0.0";
+  const rawPort = env["PORT"]?.trim() || "8000";
+  const port = Number.parseInt(rawPort, 10);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error(`Invalid PORT environment variable: ${rawPort}`);
+  }
+
+  const corsRaw = env["CORS_ORIGINS"]?.trim() || DEFAULT_CORS_ORIGINS;
+  const corsOrigins = corsRaw
+    .split(",")
+    .map((origin) => origin.trim())
+    .filter((origin) => origin.length > 0);
+
+  return {
+    nodeEnv,
+    host,
+    port,
+    databaseUrl,
+    jwtSecret,
+    corsOrigins,
+    cookieSecure: nodeEnv === "production" && env["COOKIE_SECURE"] !== "false",
+  };
+}
+
+export function loadConfig(): AppConfig {
+  loadLocalEnvFile();
+  return parseConfig(process.env);
+}
