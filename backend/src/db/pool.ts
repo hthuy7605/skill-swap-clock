@@ -8,7 +8,7 @@ export type DbClient = pg.PoolClient;
 export function createPool(databaseUrl: string): DbPool {
   const pool = new Pool({
     connectionString: databaseUrl,
-    max: 15,
+    max: process.env["VERCEL"] ? 5 : 15,
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 5_000,
   });

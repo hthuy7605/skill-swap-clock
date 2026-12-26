@@ -65,11 +65,22 @@ export function parseConfig(env: NodeJS.ProcessEnv): AppConfig {
     throw new Error(`Invalid PORT environment variable: ${rawPort}`);
   }
 
-  const corsRaw = env["CORS_ORIGINS"]?.trim() || DEFAULT_CORS_ORIGINS;
-  const corsOrigins = corsRaw
-    .split(",")
-    .map((origin) => origin.trim())
-    .filter((origin) => origin.length > 0);
+  const explicitCors = env["CORS_ORIGINS"]?.trim();
+  const corsSet = new Set<string>(
+    (explicitCors || DEFAULT_CORS_ORIGINS)
+      .split(",")
+      .map((origin) => origin.trim())
+      .filter((origin) => origin.length > 0),
+  );
+  if (!explicitCors) {
+    for (const key of ["VERCEL_URL", "VERCEL_PROJECT_PRODUCTION_URL"] as const) {
+      const hostVal = env[key]?.trim();
+      if (hostVal) {
+        corsSet.add(hostVal.startsWith("http") ? hostVal : `https://${hostVal}`);
+      }
+    }
+  }
+  const corsOrigins = [...corsSet];
 
   return {
     nodeEnv,

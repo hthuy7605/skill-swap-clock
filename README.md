@@ -107,6 +107,20 @@ docker compose up --build
    ```
    Open http://localhost:5173 (Vite proxies `/api/*` to `http://127.0.0.1:8000`).
 
+### Option 3: Deploy on Vercel (Free Tier — Vercel Services + Managed Postgres)
+
+This repository includes `vercel.json` and `backend/src/vercel.ts` configured for **Vercel Services** (`frontend` on Vite + `backend` on Fastify under one domain, `/api/*` → `backend`, `/*` → `frontend`). Because Vercel Serverless is stateless, connect a free managed PostgreSQL database (such as **Neon**, **Supabase**, or **Vercel Postgres**):
+
+1. Provision a PostgreSQL 16 database and copy its pooled connection string (`DATABASE_URL`).
+2. Generate a random 32+ character signing secret (`JWT_SECRET`, e.g., `openssl rand -hex 32`).
+3. Go to [vercel.com/new](https://vercel.com/new), import this GitHub repository, and keep the repo root as **Root Directory**.
+4. Add Environment Variables in Vercel Project Settings:
+   - `DATABASE_URL` = your managed Postgres URL
+   - `JWT_SECRET` = your random 32+ character secret
+   *(No `COOKIE_SECURE=false` needed — Vercel serves HTTPS so cookies automatically stay `Secure; HttpOnly; SameSite=Lax`.)*
+5. Click **Deploy**. On the first cold start, `backend/src/vercel.ts` automatically runs advisory-locked SQL migrations (`001_initial_schema.sql`) and caps the connection pool (`max: 5` when `VERCEL` is set).
+6. *(Optional, non-production demo only)* To load demo accounts into a staging DB, run `DATABASE_URL=<url> JWT_SECRET=<secret> SEED_DEMO_PASSWORD=<strong-pw> npm run seed` once from `backend/` (`seed.ts` refuses to run in `production` unless `ALLOW_PROD_SEED=true`).
+
 ### Demo Accounts (After Running `seed`)
 All seeded demo accounts use the password specified in your `SEED_DEMO_PASSWORD` environment variable:
 - `maya@skillswap.local` (Student — offers React, requests UI/UX; pre-confirmed teacher on 1 sample session)
